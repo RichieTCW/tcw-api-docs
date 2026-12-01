@@ -208,7 +208,7 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);font-si
 <tr><td><code>catalog:read</code></td><td>Read products, variants, prices, images and the stock band.</td></tr>
 <tr><td><code>inventory:read</code></td><td>See the exact <code>stock.quantity</code>.</td></tr>
 <tr><td><code>orders:read</code></td><td>Read your own holds and orders.</td></tr>
-<tr><td><code>orders:write</code></td><td>Place orders (<code>createOrder</code>, <code>convertHold</code>) and request store credit top-ups.</td></tr>
+<tr><td><code>orders:write</code></td><td>Place, confirm and cancel orders (<code>createOrder</code>, <code>confirmOrder</code>, <code>cancelOrder</code>, <code>convertHold</code>) and request store credit top-ups.</td></tr>
 <tr><td><code>holds:write</code></td><td>Place, extend and release holds (vaulting keys).</td></tr>
 <tr><td><code>slabs:read</code></td><td>Browse graded slabs and read your slab requests.</td></tr>
 <tr><td><code>slabs:write</code></td><td>Order slabs on <code>createOrder</code>, and on a vaulting key, buy them with <code>requestSlabs</code>.</td></tr>
@@ -349,36 +349,43 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);font-si
 <h3 id="how-orders-work">How orders work</h3>
 <p><b>Orders are paid first.</b> Your order is a <em>request</em> until it is paid. Nothing ships, and no Shopify order exists, before payment.</p>
 <ol class="steps">
-  <li>You call <code>createOrder</code>. We set the stock aside and return a record with status <code>REQUESTED</code>, priced in full: <code>subtotal</code>, <code>shipping</code>, <code>tax</code> and <code>total</code>.</li>
+  <li>You call <code>createOrder</code> with <code>confirm: false</code>. We set the stock aside for 30 minutes and return a <code>QUOTED</code> record, priced in full: <code>subtotal</code>, <code>shipping</code>, <code>tax</code> and <code>total</code>. That total is binding, and nothing is charged yet.</li>
+  <li>You call <code>confirmOrder</code> before <code>expiresAt</code>. The record becomes <code>REQUESTED</code> at the quoted total. (Changed your mind? <code>cancelOrder</code>.)</li>
   <li>You pay, either on the <a href="#daily-invoice">daily invoice</a> or automatically from your <a href="#store-credit">store credit</a>.</li>
   <li>Once paid, the status becomes <code>PAID</code>, then <code>CONVERTED</code> with a real <code>order</code>, usually within 15 minutes.</li>
   <li>We ship it. Follow <code>order.fulfillmentStatus</code> and <code>order.tracking</code>.</li>
 </ol>
 <p><b>Price:</b> items at TCW's retail price when you order, plus a flat <b>$9.99 shipping</b> per order, plus tax on both (none if your account is tax exempt).</p>
-<p>The record <code>createOrder</code> returns is a <code>Hold</code> object. Keep its <code>id</code>: the order appears on it after payment.</p>
+<p><b>One step instead:</b> <code>confirm: true</code> skips the quote and places the order straight away at <code>REQUESTED</code>. If you leave <code>confirm</code> out, your key's setting applies: keys issued from December 2026 quote first, older keys place at once. Ask us to change yours.</p>
+<p>Keep the record's <code>id</code>. Read it as <code>request</code> (an <code>OrderRequest</code>) for one status from quote to delivery, see <a href="#track">Track and list</a>. It is also a <code>Hold</code> object (<code>hold</code>), as before.</p>
 
 <h3 id="create-order">Place an order</h3>
 <pre><code>mutation {
   createOrder(input: {
+    confirm: false,
     lines: [{ sku: "PKMS-1465-N", quantity: 1 }],
     shippingAddress: { firstName: "Sam", lastName: "Lee", address1: "1 Main St", city: "Dallas",
                        province: "TX", country: "US", zip: "75001" }
     reference: "PO-1044", idempotencyKey: "PO-1044-order" }) {
-    hold { id status subtotal shipping tax total }
-    order { name }
+    request { id status subtotal shipping tax total expiresAt }
     problems { code message sku }
   }
 }</code></pre>
 <div class="label">response</div>
-<pre><code>{"data":{"createOrder":{"hold":{"id":"h_5b0e2a9c41f7","status":"REQUESTED","subtotal":"80.00",
-  "shipping":"9.99","tax":"7.99","total":"97.98"},"order":null,"problems":[]}}}</code></pre>
+<pre><code>{"data":{"createOrder":{"request":{"id":"h_5b0e2a9c41f7","status":"QUOTED","subtotal":"80.00",
+  "shipping":"9.99","tax":"7.99","total":"97.98","expiresAt":"2026-12-02T16:30:00.000Z"},"problems":[]}}}</code></pre>
+<p>Then place it:</p>
+<pre><code>mutation { confirmOrder(id: "h_5b0e2a9c41f7") { request { status total paymentNote } problems { code message } } }</code></pre>
+<p>After <code>expiresAt</code> the units go back on sale and <code>confirmOrder</code> answers <code>QUOTE_EXPIRED</code>: create a new order with a new <code>idempotencyKey</code>. Repeating <code>confirmOrder</code> is safe. Open quotes count toward your open-hold <a href="#limits">limit</a>.</p>
 
 <h4>Shipping address</h4>
 <p>Ship to yourself, or straight to your own customer. <code>shippingAddress</code> takes <code>firstName</code>, <code>lastName</code>, <code>company</code>, <code>address1</code>, <code>address2</code>, <code>city</code>, <code>province</code>, <code>country</code>, <code>zip</code> and <code>phone</code>. <code>address1</code>, <code>city</code>, <code>country</code> and <code>zip</code> are required. Check it before you send: you can't change it through the API afterwards.</p>
 <p><code>email</code> is optional and goes on the order. <code>reference</code> is yours, such as a PO or your customer's order number, and comes back on the record and the order.</p>
 
 <h4>Cancelling</h4>
-<p>You can't cancel through the API. Email us before it is paid and we'll cancel it. It then reads <code>CANCELLED</code>, with <code>cancelledAt</code> and <code>cancelReason</code>, and nothing is owed.</p>
+<p>Call <code>cancelOrder</code> before the order is paid, while it is <code>QUOTED</code> or waiting for payment. The units go back on sale at once, nothing is owed, and it reads <code>CANCELLED</code> with <code>cancelledAt</code> and your <code>reason</code> as <code>cancelReason</code>. Repeating it is safe.</p>
+<pre><code>mutation { cancelOrder(id: "h_5b0e2a9c41f7", reason: "customer cancelled") { request { status cancelledAt } problems { code message } } }</code></pre>
+<p>Once it is paid (including straight from store credit), <code>cancelOrder</code> answers <code>ALREADY_PAID</code>: email us. All sales are final once paid.</p>
 
 <h3 id="lines">Order lines</h3>
 <p>Each line names one item in exactly one of three ways:</p>
@@ -414,9 +421,24 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);font-si
   <li><b>Same key, different input:</b> refused with <code>IDEMPOTENCY_MISMATCH</code>, and nothing is written. Use a new key for a new request.</li>
   <li><b>New key:</b> a new request.</li>
 </ul>
-<p>Keys only need to be unique within your own account. Create the key <em>before</em> you send, store it with the request, and reuse it on every retry. Calls that act on an existing record (<code>convertHold</code>, <code>extendHold</code>, <code>releaseHold</code>) don't need one: repeating them is always safe.</p>
+<p>Keys only need to be unique within your own account. Create the key <em>before</em> you send, store it with the request, and reuse it on every retry. Calls that act on an existing record (<code>confirmOrder</code>, <code>cancelOrder</code>, <code>convertHold</code>, <code>extendHold</code>, <code>releaseHold</code>) don't need one: repeating them is always safe.</p>
 
 <h3 id="track">Track and list</h3>
+<p>An <code>OrderRequest</code> follows one order from quote to delivery:</p>
+<div class="tablewrap"><table>
+<tr><th>status</th><th>means</th></tr>
+<tr><td><code>QUOTED</code></td><td>Priced and reserved until <code>expiresAt</code>. Nothing charged. Confirm or cancel it.</td></tr>
+<tr><td><code>AWAITING_PAYMENT</code></td><td>Placed. Paid on the daily invoice or from store credit (see <code>paymentNote</code>).</td></tr>
+<tr><td><code>PAID</code></td><td>Paid. We're preparing it; <code>order</code> appears within about 15 minutes.</td></tr>
+<tr><td><code>SHIPPED</code></td><td>With the carrier. <code>tracking</code> has the number and link.</td></tr>
+<tr><td><code>DELIVERED</code></td><td>The carrier reports it delivered. Final.</td></tr>
+<tr><td><code>CANCELLED</code></td><td>Cancelled. Nothing owed if before payment. Final.</td></tr>
+<tr><td><code>EXPIRED</code></td><td>A quote not confirmed in time. Final.</td></tr>
+</table></div>
+<pre><code>{ orderRequest(reference: "PO-1044") { id status total tracking { number url company } } }
+{ orderRequests(updatedSince: "2026-12-01T00:00:00Z", first: 100) { id status changedAt reference tracking { number url } } }</code></pre>
+<p>To stay in sync, poll <code>orderRequests(updatedSince:)</code> with the last <code>changedAt</code> you saw. It returns every order that changed after that time, including shipping, delivery and cancellation, oldest change first. Every few minutes is fine. <code>orderRequest(reference:)</code> finds an order by your own reference, for example after a timeout.</p>
+<p>The older reads still work:</p>
 <pre><code>{ hold(id: "h_5b0e2a9c41f7") { status order { id name paymentStatus fulfillmentStatus total } } }
 { order(id: "7087128739978") { name fulfillmentStatus tracking { number url company } } }
 { holds(status: REQUESTED) { id total expiresAt reference } }
@@ -592,6 +614,8 @@ mutation {
 <tr><td><code>TOO_MANY_UNITS</code>, <code>VALUE_LIMIT</code>, <code>TOO_MANY_HOLDS</code>, <code>INVALID_DAYS</code></td><td>Over a <a href="#limits">limit</a>.</td></tr>
 <tr><td><code>HOLD_NOT_HELD</code>, <code>HOLD_EXPIRED</code></td><td>The hold isn't in a state that allows this, such as releasing it after requesting shipment.</td></tr>
 <tr><td><code>IDEMPOTENCY_MISMATCH</code></td><td>That <code>idempotencyKey</code> was already used for a different request.</td></tr>
+<tr><td><code>QUOTE_EXPIRED</code></td><td><code>confirmOrder</code> after the quote's <code>expiresAt</code>. Create a new order.</td></tr>
+<tr><td><code>ALREADY_PAID</code></td><td><code>cancelOrder</code> on an order that is already paid. Email us.</td></tr>
 <tr><td><code>STORE_CREDIT_NOT_SET_UP</code>, <code>INVALID_AMOUNT</code>, <code>CREDIT_LIMIT</code></td><td><code>requestTopUp</code>: no retainer on your account; the amount isn't a positive number with at most 2 decimals; or it would go over your limit.</td></tr>
 </table></div>
 
@@ -626,8 +650,8 @@ mutation {
 <h2>Support</h2>
 <p>For questions, a lost key, a higher limit, an invoice, cancelling an order or slab request, or shipping slabs you own, email <b>integrations@tradingcardworld.info</b>.</p>
 <footer>
-  <div class="eyebrow">Guide version 2026-11-24 (rev 10)</div>
-  <p>Rev 10: reorganised with sidebar navigation and a readability pass. Rev 9: order slabs to ship with <code>createOrder</code> cert lines. Rev 7 to 8: vaulting and direct-order key types.</p>
+  <div class="eyebrow">Guide version 2026-12-01 (rev 11)</div>
+  <p>Rev 11: quote then confirm (<code>createOrder confirm: false</code>, <code>confirmOrder</code>), <code>cancelOrder</code>, and <code>OrderRequest</code> status from quote to delivery. Rev 10: reorganised with sidebar navigation and a readability pass. Rev 9: order slabs to ship with <code>createOrder</code> cert lines. Rev 7 to 8: vaulting and direct-order key types.</p>
 </footer>
 </section>
 </main>
