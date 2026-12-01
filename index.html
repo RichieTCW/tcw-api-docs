@@ -246,7 +246,7 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);font-si
 <p>There are three entry points on <code>Query</code>:</p>
 <div class="tablewrap"><table>
 <tr><th>field</th><th>arguments</th><th>returns</th></tr>
-<tr><td><code>products</code></td><td><code>first</code> (max 250), <code>after</code> cursor, <code>query</code> in Shopify search syntax, <code>updatedSince</code> ISO datetime</td><td>A page of products, most recently updated first.</td></tr>
+<tr><td><code>products</code></td><td><code>first</code> (max 250), <code>after</code> cursor, <code>query</code> in Shopify search syntax, <code>updatedSince</code> ISO datetime</td><td>A page of products, most recently updated first. With <code>updatedSince</code>, every change since that time, oldest first, including removals.</td></tr>
 <tr><td><code>product</code></td><td>One of <code>id</code>, <code>handle</code>, <code>sku</code></td><td>One product, or null.</td></tr>
 <tr><td><code>variant</code></td><td><code>sku</code></td><td>One variant with its product, or null.</td></tr>
 </table></div>
@@ -335,10 +335,13 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);font-si
 <p>Loop while <code>hasNextPage</code> is true, passing <code>endCursor</code> as <code>after</code>. The catalog is a few thousand products, so a full pull is about 14 requests.</p>
 
 <h4>Fetch only what changed</h4>
-<pre><code>{ products(first: 250, updatedSince: "2026-09-11T00:00:00Z") {
+<pre><code>{ products(first: 250, updatedSince: "2026-12-01T00:00:00Z") {
     pageInfo { hasNextPage endCursor }
-    edges { node { id updatedAt variants { sku price stock { band quantity } } } } } }</code></pre>
-<p>Pass the time of your last successful sync. The most recent changes come first.</p>
+    edges { node { id status changedAt removedAt
+      variants { id sku price availableForSale stock { band quantity } } } } } }</code></pre>
+<p>Pass the <code>changedAt</code> of the last product you stored. You get every product whose listing, price or stock changed after that time, oldest change first, so you can page to the end and save the last <code>changedAt</code> as your next starting point.</p>
+<p>A product that is no longer offered (sold out and taken down, archived or deleted) comes back once with <code>status: REMOVED</code>, a <code>removedAt</code> time, and its variants marked <code>availableForSale: false</code>. Remove it from your catalogue. If it is offered again later it comes back as <code>ACTIVE</code> with the same ids.</p>
+<p>Removals are kept for 90 days. If your last sync is older than that, the call fails with <code>RESYNC_REQUIRED</code>: do a full pull, then carry on from the time you started it.</p>
 </section>
 
 <!-- ============================================================ -->
@@ -641,6 +644,7 @@ mutation {
 <tr><td>429</td><td>Over your rate limit.</td><td>Wait <code>retry-after</code> seconds, then carry on. A few requests per second is well within it.</td></tr>
 <tr><td>200 with <code>errors</code>, code <code>FORBIDDEN</code></td><td>Your key lacks a scope, or the call needs a <a href="#key-types">vaulting key</a>.</td><td>The message names what is missing; ask us if you need it.</td></tr>
 <tr><td>200 with <code>errors</code>, code <code>UNAVAILABLE</code></td><td>The slab vault is briefly unreachable.</td><td>Retry with the same <code>idempotencyKey</code>.</td></tr>
+<tr><td>200 with <code>errors</code>, code <code>RESYNC_REQUIRED</code></td><td><code>products(updatedSince:)</code> was given a time more than 90 days ago.</td><td>Do a full <code>products</code> pull, then use its start time.</td></tr>
 <tr><td>200 with other <code>errors</code></td><td>A query problem: unknown field, too deep, too expensive.</td><td>Read the message; it names the field or limit.</td></tr>
 </table></div>
 </section>
@@ -650,8 +654,8 @@ mutation {
 <h2>Support</h2>
 <p>For questions, a lost key, a higher limit, an invoice, cancelling an order or slab request, or shipping slabs you own, email <b>integrations@tradingcardworld.info</b>.</p>
 <footer>
-  <div class="eyebrow">Guide version 2026-12-01 (rev 11)</div>
-  <p>Rev 11: quote then confirm (<code>createOrder confirm: false</code>, <code>confirmOrder</code>), <code>cancelOrder</code>, and <code>OrderRequest</code> status from quote to delivery. Rev 10: reorganised with sidebar navigation and a readability pass. Rev 9: order slabs to ship with <code>createOrder</code> cert lines. Rev 7 to 8: vaulting and direct-order key types.</p>
+  <div class="eyebrow">Guide version 2026-12-01 (rev 12)</div>
+  <p>Rev 12: <code>products(updatedSince:)</code> returns every change oldest first, with removed products as <code>REMOVED</code>. Rev 11: quote then confirm (<code>createOrder confirm: false</code>, <code>confirmOrder</code>), <code>cancelOrder</code>, and <code>OrderRequest</code> status from quote to delivery. Rev 10: reorganised with sidebar navigation and a readability pass. Rev 9: order slabs to ship with <code>createOrder</code> cert lines. Rev 7 to 8: vaulting and direct-order key types.</p>
 </footer>
 </section>
 </main>
