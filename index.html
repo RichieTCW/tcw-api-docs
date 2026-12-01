@@ -121,6 +121,7 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);font-si
         <li><a href="#dry-run">Dry runs</a></li>
         <li><a href="#idempotency">Safe retries</a></li>
         <li><a href="#track">Track and list</a></li>
+        <li><a href="#webhooks">Webhooks</a></li>
       </ol></li>
     <li><a href="#holds">Holds <span class="pill">vaulting</span></a>
       <ol>
@@ -358,7 +359,7 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);font-si
   <li>Once paid, the status becomes <code>PAID</code>, then <code>CONVERTED</code> with a real <code>order</code>, usually within 15 minutes.</li>
   <li>We ship it. Follow <code>order.fulfillmentStatus</code> and <code>order.tracking</code>.</li>
 </ol>
-<p><b>Price:</b> items at TCW's retail price when you order, plus a flat <b>$9.99 shipping</b> per order, plus tax on both (none if your account is tax exempt).</p>
+<p><b>Price:</b> items at TCW's retail price when you order, plus shipping, plus tax (none if your account is tax exempt). Shipping is a flat <b>$9.99</b> per order within the US; for other countries see <a href="#international">International orders</a>.</p>
 <p><b>One step instead:</b> <code>confirm: true</code> skips the quote and places the order straight away at <code>REQUESTED</code>. If you leave <code>confirm</code> out, your key's setting applies: keys issued from December 2026 quote first, older keys place at once. Ask us to change yours.</p>
 <p>Keep the record's <code>id</code>. Read it as <code>request</code> (an <code>OrderRequest</code>) for one status from quote to delivery, see <a href="#track">Track and list</a>. It is also a <code>Hold</code> object (<code>hold</code>), as before.</p>
 
@@ -380,6 +381,10 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);font-si
 <p>Then place it:</p>
 <pre><code>mutation { confirmOrder(id: "h_5b0e2a9c41f7") { request { status total paymentNote } problems { code message } } }</code></pre>
 <p>After <code>expiresAt</code> the units go back on sale and <code>confirmOrder</code> answers <code>QUOTE_EXPIRED</code>: create a new order with a new <code>idempotencyKey</code>. Repeating <code>confirmOrder</code> is safe. Open quotes count toward your open-hold <a href="#limits">limit</a>.</p>
+
+<h4 id="international">International orders</h4>
+<p>Outside the US, shipping is priced from our own shipping rates for that country and the items in the order. The quote's <code>shipping</code> is the cheapest rate, and <code>shippingMethod</code> on the order request names it. To choose another, pass its name as <code>shippingMethod</code> in <code>createOrder</code> (or <code>convertHold</code>). If we don't ship to the country, or the name doesn't match a rate, you get <code>SHIPPING_UNAVAILABLE</code> with nothing reserved, and the message lists the rates we do offer there. Quote with <code>confirm: false</code> to see the price before you commit.</p>
+<p>We don't collect import duties or taxes for the destination country. The recipient may be asked to pay them on delivery.</p>
 
 <h4>Shipping address</h4>
 <p>Ship to yourself, or straight to your own customer. <code>shippingAddress</code> takes <code>firstName</code>, <code>lastName</code>, <code>company</code>, <code>address1</code>, <code>address2</code>, <code>city</code>, <code>province</code>, <code>country</code>, <code>zip</code> and <code>phone</code>. <code>address1</code>, <code>city</code>, <code>country</code> and <code>zip</code> are required. Check it before you send: you can't change it through the API afterwards.</p>
@@ -441,12 +446,39 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);font-si
 <pre><code>{ orderRequest(reference: "PO-1044") { id status total tracking { number url company } } }
 { orderRequests(updatedSince: "2026-12-01T00:00:00Z", first: 100) { id status changedAt reference tracking { number url } } }</code></pre>
 <p>To stay in sync, poll <code>orderRequests(updatedSince:)</code> with the last <code>changedAt</code> you saw. It returns every order that changed after that time, including shipping, delivery and cancellation, oldest change first. Every few minutes is fine. <code>orderRequest(reference:)</code> finds an order by your own reference, for example after a timeout.</p>
+<p>Prefer a push? <a href="#webhooks">Webhooks</a> send each change as it happens; keep polling now and then as a backstop.</p>
 <p>The older reads still work:</p>
 <pre><code>{ hold(id: "h_5b0e2a9c41f7") { status order { id name paymentStatus fulfillmentStatus total } } }
 { order(id: "7087128739978") { name fulfillmentStatus tracking { number url company } } }
 { holds(status: REQUESTED) { id total expiresAt reference } }
 { orders(first: 20) { name createdAt total fulfillmentStatus reference } }</code></pre>
 <p><code>fulfillmentStatus</code> goes from <code>UNFULFILLED</code> to <code>FULFILLED</code>, and <code>tracking</code> fills in when we ship. Polling every few minutes is fine. <code>holds</code> includes the records <code>createOrder</code> made; <code>orders</code> lists paid orders only. You only ever see your own.</p>
+</section>
+
+<!-- ============================================================ -->
+<section id="webhooks-section">
+<h3 id="webhooks">Webhooks</h3>
+<p>We can POST each change to an HTTPS endpoint of yours within seconds, so you don't have to poll often. Send us the URL and we'll send back a signing secret (we can also send a test event). Polling stays the source of truth: if your endpoint is down for longer than our retries, the change is still there in <code>orderRequests(updatedSince:)</code> and <code>products(updatedSince:)</code>.</p>
+<div class="tablewrap"><table>
+<tr><th>type</th><th>when</th><th><code>data</code></th></tr>
+<tr><td><code>order.updated</code></td><td>One of your orders changes status (quoted, awaiting payment, paid, shipped, delivered, cancelled, expired) or gets tracking.</td><td><code>orderRequest</code>: the order, with the same fields as <code>orderRequest(id:)</code>.</td></tr>
+<tr><td><code>catalog.changed</code></td><td>A product's price, stock or availability changes, or it is removed. Keys with <code>catalog:read</code>.</td><td><code>products</code>: up to 50, with the same fields as <code>products(updatedSince:)</code>, removed ones as <code>REMOVED</code>. <code>stock.quantity</code> only with <code>inventory:read</code>.</td></tr>
+<tr><td><code>webhook.test</code></td><td>We send a test from our side.</td><td><code>message</code></td></tr>
+</table></div>
+<pre><code>POST /your/endpoint
+content-type: application/json
+tcw-event-id: evt_4f1c9a0b2d7e6f8a1b3c
+tcw-event-type: order.updated
+tcw-signature: t=1764604800,v1=5d2c…
+
+{"id":"evt_4f1c9a0b2d7e6f8a1b3c","type":"order.updated","createdAt":"2026-12-01T16:00:00.000Z",
+ "data":{"orderRequest":{"id":"h_5b0e2a9c41f7","status":"SHIPPED","changedAt":"2026-12-01T15:59:58.000Z",
+   "reference":"PO-1044","tracking":[{"number":"1Z999","url":"https://…","company":"UPS"}], …}}}</code></pre>
+<ul>
+  <li><b>Check the signature.</b> Compute HMAC-SHA256 of <code>t + "." + raw body</code> with your secret, hex-encode it, and compare it with <code>v1</code> in constant time. Reject events whose <code>t</code> is more than 5 minutes old.</li>
+  <li><b>Answer 2xx quickly</b> (within 10 seconds), then do the work. Anything else, or no answer, is retried with backoff for 24 hours.</li>
+  <li><b>Expect repeats and any order.</b> Skip an <code>id</code> you've already handled, and keep the newer <code>changedAt</code> when two events cover the same order or product.</li>
+</ul>
 </section>
 
 <!-- ============================================================ -->
@@ -481,7 +513,7 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);font-si
 <p><code>holdDays</code> is 1 to 7 (default 3). Keep the <code>id</code>. From this moment the variant's <code>stock.quantity</code> is one lower for everyone, including you. Lines work exactly as for <a href="#lines">orders</a>, except that slabs aren't allowed.</p>
 
 <h3 id="convert">Request the shipment</h3>
-<p><code>convertHold</code> turns a hold into an order request. It takes the same <a href="#create-order">shipping address</a> fields as <code>createOrder</code>, and is priced and <a href="#payment">paid</a> the same way: $9.99 shipping per hold, plus tax.</p>
+<p><code>convertHold</code> turns a hold into an order request. It takes the same <a href="#create-order">shipping address</a> fields as <code>createOrder</code>, and is priced and <a href="#payment">paid</a> the same way: $9.99 shipping per hold in the US (<a href="#international">international rates</a> elsewhere), plus tax.</p>
 <pre><code>mutation {
   convertHold(id: "h_d79c13c62082", input: {
     shippingAddress: { company: "Acme Cards", firstName: "Receiving", lastName: "Dept",
@@ -613,6 +645,7 @@ mutation {
 <tr><td><code>SKU_NOT_FOUND</code></td><td>No live product with that SKU or variantId, or a line named none or more than one of <code>sku</code>, <code>variantId</code> and <code>cert</code>.</td></tr>
 <tr><td><code>NOT_AVAILABLE</code></td><td>The item or slab isn't for sale (or a slab was put on a hold).</td></tr>
 <tr><td><code>INSUFFICIENT_STOCK</code></td><td>Fewer units available than you asked for; the message says how many.</td></tr>
+<tr><td><code>SHIPPING_UNAVAILABLE</code></td><td>We don't ship to that country, or <code>shippingMethod</code> isn't one of our rates there; the message lists them.</td></tr>
 <tr><td><code>INVALID_QUANTITY</code>, <code>DUPLICATE_SKU</code>, <code>DUPLICATE_CERT</code>, <code>NO_LINES</code></td><td>Malformed lines.</td></tr>
 <tr><td><code>TOO_MANY_UNITS</code>, <code>VALUE_LIMIT</code>, <code>TOO_MANY_HOLDS</code>, <code>INVALID_DAYS</code></td><td>Over a <a href="#limits">limit</a>.</td></tr>
 <tr><td><code>HOLD_NOT_HELD</code>, <code>HOLD_EXPIRED</code></td><td>The hold isn't in a state that allows this, such as releasing it after requesting shipment.</td></tr>
@@ -654,8 +687,8 @@ mutation {
 <h2>Support</h2>
 <p>For questions, a lost key, a higher limit, an invoice, cancelling an order or slab request, or shipping slabs you own, email <b>integrations@tradingcardworld.info</b>.</p>
 <footer>
-  <div class="eyebrow">Guide version 2026-12-01 (rev 12)</div>
-  <p>Rev 12: <code>products(updatedSince:)</code> returns every change oldest first, with removed products as <code>REMOVED</code>. Rev 11: quote then confirm (<code>createOrder confirm: false</code>, <code>confirmOrder</code>), <code>cancelOrder</code>, and <code>OrderRequest</code> status from quote to delivery. Rev 10: reorganised with sidebar navigation and a readability pass. Rev 9: order slabs to ship with <code>createOrder</code> cert lines. Rev 7 to 8: vaulting and direct-order key types.</p>
+  <div class="eyebrow">Guide version 2026-12-01 (rev 13)</div>
+  <p>Rev 13: international shipping rates and <code>SHIPPING_UNAVAILABLE</code>; signed webhooks (<code>order.updated</code>, <code>catalog.changed</code>). Rev 12: <code>products(updatedSince:)</code> returns every change oldest first, with removed products as <code>REMOVED</code>. Rev 11: quote then confirm (<code>createOrder confirm: false</code>, <code>confirmOrder</code>), <code>cancelOrder</code>, and <code>OrderRequest</code> status from quote to delivery. Rev 10: reorganised with sidebar navigation and a readability pass. Rev 9: order slabs to ship with <code>createOrder</code> cert lines. Rev 7 to 8: vaulting and direct-order key types.</p>
 </footer>
 </section>
 </main>
