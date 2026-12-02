@@ -106,7 +106,10 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);font-si
         <li><a href="#key-types">Key types</a></li>
         <li><a href="#scopes">Scopes</a></li>
       </ol></li>
-    <li><a href="#quick-start">Quick start</a></li>
+    <li><a href="#quick-start">Quick start</a>
+      <ol>
+        <li><a href="#sandbox">Sandbox</a></li>
+      </ol></li>
     <li><a href="#catalog">Catalog and stock</a>
       <ol>
         <li><a href="#read-fields">What you can read</a></li>
@@ -236,6 +239,17 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);font-si
 <pre><code>{"data":{"variant":{"sku":"PKMS-3246-N","price":"300.00",
   "stock":{"band":"IN_STOCK","quantity":4,"checkedAt":"2026-09-10T21:14:02Z"},
   "product":{"title":"Scarlet &amp; Violet: Base Set - Booster Box"}}}}</code></pre>
+
+<h3 id="sandbox">Sandbox</h3>
+<p>Build and test against the sandbox first. Ask us for a <b>sandbox key</b>; it works only on the sandbox endpoint, and your live key works only on the live one. The sandbox runs the same API against TCW's Shopify test store, so every call behaves exactly as live, but nothing you do there reserves real stock, places a real order or moves real money.</p>
+<dl class="kv">
+  <dt>endpoint</dt><dd><code>POST https://tcw-api-8rgfmmib.uc.gateway.dev/sandbox/graphql</code></dd>
+  <dt>catalog</dt><dd>The test store's. Its product and variant ids, SKUs, prices and stock are <b>not</b> the live ones, so map items by SKU and re-read the catalog when you switch to live.</dd>
+  <dt>orders and store credit</dt><dd>Real, in the test store: quotes, confirms, cancels, shipping, tax, store credit and top-ups all work as live. We load test store credit on your sandbox account; ask us for more.</dd>
+  <dt>shipping updates</dt><dd>Ask us to mark a sandbox order shipped, delivered or cancelled; you get the same <code>order.updated</code> webhook a live order sends.</dd>
+  <dt>webhooks</dt><dd>Set separately for your sandbox key. Sandbox events carry <code>"sandbox": true</code> at the top level.</dd>
+  <dt>not in the sandbox</dt><dd>Graded slabs (<code>cert</code> lines, <code>requestSlabs</code>) answer as not set up.</dd>
+</dl>
 </section>
 
 <!-- ============================================================ -->
@@ -687,8 +701,8 @@ mutation {
 <h2>Support</h2>
 <p>For questions, a lost key, a higher limit, an invoice, cancelling an order or slab request, or shipping slabs you own, email <b>integrations@tradingcardworld.info</b>.</p>
 <footer>
-  <div class="eyebrow">Guide version 2026-12-01 (rev 13)</div>
-  <p>Rev 13: international shipping rates and <code>SHIPPING_UNAVAILABLE</code>; signed webhooks (<code>order.updated</code>, <code>catalog.changed</code>). Rev 12: <code>products(updatedSince:)</code> returns every change oldest first, with removed products as <code>REMOVED</code>. Rev 11: quote then confirm (<code>createOrder confirm: false</code>, <code>confirmOrder</code>), <code>cancelOrder</code>, and <code>OrderRequest</code> status from quote to delivery. Rev 10: reorganised with sidebar navigation and a readability pass. Rev 9: order slabs to ship with <code>createOrder</code> cert lines. Rev 7 to 8: vaulting and direct-order key types.</p>
+  <div class="eyebrow">Guide version 2026-12-02 (rev 14)</div>
+  <p>Rev 14: the <a href="#sandbox">sandbox</a>. Rev 13: international shipping rates and <code>SHIPPING_UNAVAILABLE</code>; signed webhooks (<code>order.updated</code>, <code>catalog.changed</code>). Rev 12: <code>products(updatedSince:)</code> returns every change oldest first, with removed products as <code>REMOVED</code>. Rev 11: quote then confirm (<code>createOrder confirm: false</code>, <code>confirmOrder</code>), <code>cancelOrder</code>, and <code>OrderRequest</code> status from quote to delivery. Rev 10: reorganised with sidebar navigation and a readability pass. Rev 9: order slabs to ship with <code>createOrder</code> cert lines. Rev 7 to 8: vaulting and direct-order key types.</p>
 </footer>
 </section>
 </main>
