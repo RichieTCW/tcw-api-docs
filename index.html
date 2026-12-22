@@ -373,7 +373,7 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);font-si
   <li>Once paid, the status becomes <code>PAID</code>, then <code>CONVERTED</code> with a real <code>order</code>, usually within 15 minutes.</li>
   <li>We ship it. Follow <code>order.fulfillmentStatus</code> and <code>order.tracking</code>.</li>
 </ol>
-<p><b>Price:</b> items at TCW's retail price when you order, plus shipping, plus tax (none if your account is tax exempt). Shipping is a flat <b>$9.99</b> per order within the US; for other countries see <a href="#international">International orders</a>.</p>
+<p><b>Price:</b> items at TCW's retail price when you order, plus shipping, plus tax (none if your account is tax exempt). Shipping is a flat <b>$9.99</b> per order within the US; for other countries see <a href="#international">International orders</a>. If your account has shipping terms agreed with TCW, those apply instead: one flat charge per US order, one price when the order is only singles and slabs and another when anything else is on it. The quote's <code>shipping</code> always shows what you will pay.</p>
 <p><b>One step instead:</b> <code>confirm: true</code> skips the quote and places the order straight away at <code>REQUESTED</code>. If you leave <code>confirm</code> out, your key's setting applies: keys issued from December 2026 quote first, older keys place at once. Ask us to change yours.</p>
 <p>Keep the record's <code>id</code>. Read it as <code>request</code> (an <code>OrderRequest</code>) for one status from quote to delivery, see <a href="#track">Track and list</a>. It is also a <code>Hold</code> object (<code>hold</code>), as before.</p>
 
@@ -397,7 +397,7 @@ footer{margin-top:3rem;padding-top:1rem;border-top:1px solid var(--line);font-si
 <p>After <code>expiresAt</code> the units go back on sale and <code>confirmOrder</code> answers <code>QUOTE_EXPIRED</code>: create a new order with a new <code>idempotencyKey</code>. Repeating <code>confirmOrder</code> is safe. Open quotes count toward your open-hold <a href="#limits">limit</a>.</p>
 
 <h4 id="international">International orders</h4>
-<p>Outside the US, shipping is priced from our own shipping rates for that country and the items in the order. The quote's <code>shipping</code> is the cheapest rate, and <code>shippingMethod</code> on the order request names it. To choose another, pass its name as <code>shippingMethod</code> in <code>createOrder</code> (or <code>convertHold</code>). If we don't ship to the country, or the name doesn't match a rate, you get <code>SHIPPING_UNAVAILABLE</code> with nothing reserved, and the message lists the rates we do offer there. Quote with <code>confirm: false</code> to see the price before you commit.</p>
+<p>International orders are arranged case by case and are off unless we have enabled them for your account. Until then, a non-US <code>shippingAddress</code> gets <code>SHIPPING_UNAVAILABLE</code> with nothing reserved: email integrations@tradingcardworld.info to ask. Once enabled, shipping outside the US is priced from our own shipping rates for that country and the items in the order. The quote's <code>shipping</code> is the cheapest rate, and <code>shippingMethod</code> on the order request names it. To choose another, pass its name as <code>shippingMethod</code> in <code>createOrder</code> (or <code>convertHold</code>). If we don't ship to the country, or the name doesn't match a rate, you get <code>SHIPPING_UNAVAILABLE</code> with nothing reserved, and the message lists the rates we do offer there. Quote with <code>confirm: false</code> to see the price before you commit.</p>
 <p>We don't collect import duties or taxes for the destination country. The recipient may be asked to pay them on delivery.</p>
 
 <h4>Shipping address</h4>
@@ -527,7 +527,7 @@ tcw-signature: t=1764604800,v1=5d2c…
 <p><code>holdDays</code> is 1 to 7 (default 3). Keep the <code>id</code>. From this moment the variant's <code>stock.quantity</code> is one lower for everyone, including you. Lines work exactly as for <a href="#lines">orders</a>, except that slabs aren't allowed.</p>
 
 <h3 id="convert">Request the shipment</h3>
-<p><code>convertHold</code> turns a hold into an order request. It takes the same <a href="#create-order">shipping address</a> fields as <code>createOrder</code>, and is priced and <a href="#payment">paid</a> the same way: $9.99 shipping per hold in the US (<a href="#international">international rates</a> elsewhere), plus tax.</p>
+<p><code>convertHold</code> turns a hold into an order request. It takes the same <a href="#create-order">shipping address</a> fields as <code>createOrder</code>, and is priced and <a href="#payment">paid</a> the same way: $9.99 shipping per hold in the US (or your account's own terms; <a href="#international">international</a> only where enabled), plus tax.</p>
 <pre><code>mutation {
   convertHold(id: "h_d79c13c62082", input: {
     shippingAddress: { company: "Acme Cards", firstName: "Receiving", lastName: "Dept",
@@ -701,8 +701,8 @@ mutation {
 <h2>Support</h2>
 <p>For questions, a lost key, a higher limit, an invoice, cancelling an order or slab request, or shipping slabs you own, email <b>integrations@tradingcardworld.info</b>.</p>
 <footer>
-  <div class="eyebrow">Guide version 2026-12-02 (rev 14)</div>
-  <p>Rev 14: the <a href="#sandbox">sandbox</a>. Rev 13: international shipping rates and <code>SHIPPING_UNAVAILABLE</code>; signed webhooks (<code>order.updated</code>, <code>catalog.changed</code>). Rev 12: <code>products(updatedSince:)</code> returns every change oldest first, with removed products as <code>REMOVED</code>. Rev 11: quote then confirm (<code>createOrder confirm: false</code>, <code>confirmOrder</code>), <code>cancelOrder</code>, and <code>OrderRequest</code> status from quote to delivery. Rev 10: reorganised with sidebar navigation and a readability pass. Rev 9: order slabs to ship with <code>createOrder</code> cert lines. Rev 7 to 8: vaulting and direct-order key types.</p>
+  <div class="eyebrow">Guide version 2026-12-22 (rev 15)</div>
+  <p>Rev 15: per-account US shipping terms; international orders only when enabled for your account. Rev 14: the <a href="#sandbox">sandbox</a>. Rev 13: international shipping rates and <code>SHIPPING_UNAVAILABLE</code>; signed webhooks (<code>order.updated</code>, <code>catalog.changed</code>). Rev 12: <code>products(updatedSince:)</code> returns every change oldest first, with removed products as <code>REMOVED</code>. Rev 11: quote then confirm (<code>createOrder confirm: false</code>, <code>confirmOrder</code>), <code>cancelOrder</code>, and <code>OrderRequest</code> status from quote to delivery. Rev 10: reorganised with sidebar navigation and a readability pass. Rev 9: order slabs to ship with <code>createOrder</code> cert lines. Rev 7 to 8: vaulting and direct-order key types.</p>
 </footer>
 </section>
 </main>
